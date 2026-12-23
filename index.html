@@ -306,7 +306,7 @@
         <div class="readout">
           <div class="speed-val" id="speedVal">0</div>
           <div class="speed-unit">KM/H</div>
-          <div class="profile-tag" id="profileTag">E-SPORT</div>
+          <div class="profile-tag" id="profileTag">V8</div>
         </div>
       </div>
 
@@ -352,7 +352,7 @@
       </div>
 
       <div class="footnote">
-        <b>Info:</b> Simuliert den Charakter moderner E-Performance-Sounds (E-Sport/E-Turbo: Bass-Body + Harmonie-Layer + Turbinen-Whine, übrige Profile: FM-Synthese, jeweils mit beschleunigungsreaktivem Whoosh). Test-Modus: <b>GAS</b> gedrückt halten oder Leertaste. — keine lizenzierten Samples, reine Synthese im Browser. Browser-Audio funktioniert im Tesla-Browser je nach Softwareversion evtl. nur im Stand.
+        <b>Info:</b> Simuliert den Charakter moderner E-Performance-Sounds (V8: synthetischer Zündtakt mit Gangwechseln, E-Sport/E-Turbo: Bass-Body + Harmonie-Layer + Turbinen-Whine, übrige Profile: FM-Synthese, jeweils mit beschleunigungsreaktivem Whoosh). Test-Modus: <b>GAS</b> gedrückt halten oder Leertaste. — keine lizenzierten Samples, reine Synthese im Browser. Browser-Audio funktioniert im Tesla-Browser je nach Softwareversion evtl. nur im Stand.
       </div>
     </div>
 
@@ -370,6 +370,8 @@
 
   // ---------- Sound profiles: warm, filmisch, "sportlich-präsent statt schrill" (Porsche/BMW-Prinzip) ----------
   const PROFILES = [
+    { id:'v8', name:'V8', desc:'Blubbernder Leerlauf, Drehzahl und Gangwechsel — unter Last rau und laut',
+      kind:'v8', whooshMix:0.12 },
     // E-Sport: wie E-Turbo, aber mit stärker steigendem, "singendem" Grundton und fast ohne Turbine
     { id:'esport',  name:'E-Sport',          desc:'Sonor und sportlich — klarer, steigender Ton mit sattem Bass, kaum Pfeifen',
       kind:'eturbo', baseHz:52, spanHz:150, boostHz:12, whooshMix:0.25,
@@ -411,6 +413,7 @@
   let boost = 0; // 0..1, envelope-followed acceleration intensity
   let running = false;
   let watchId = null;
+  let gpsSpeed = 0, gpsRate = 20; // geglättetes GPS-Tempo, Änderungsrate in km/h pro s
 
   // ---------- Boost meter (12 segments) ----------
   const SEG_COUNT = 16;
@@ -432,6 +435,7 @@
   // ---------- Profile list UI ----------
   function waveIconSvg(id){
     const icons = {
+      v8:      'M2 5 L7 16 L12 5 M22 10 C 16 10, 16 3, 21 3 C 26 3, 26 10, 21 10 C 15 10, 15 17, 21 17 C 27 17, 27 10, 21 10',
       esport:  'M2 17 C 8 17, 12 6, 26 3',
       eturbo:  'M2 16 C 6 16, 8 4, 13 4 C 18 4, 18 12, 26 12 M2 10 L10 10',
       gt:      'M2 13 C 6 3, 10 3, 13 13 C 16 22, 20 22, 24 13',
@@ -473,7 +477,40 @@
   let carrier, modulator, modGain, subOsc, shimmerOsc;
   let noiseSrc, noiseFilter, noiseGain;
   let fmBus, etBus, etVoice, etBassA, etBassB, etBassFilter, etBassGain, etChordOscs, etChordFilter, etChordGain, etWhine, etWhineGain;
+  let v8Bus, v8Osc, v8Low, v8Load, v8Rasp;
   let audioReady = false;
+
+  // ---------- V8: Drehzahl + Automatikgetriebe aus dem Tempo ----------
+  const V8_IDLE = 720, V8_MAX = 6500;
+  const V8_GEARS = [50, 82, 120, 160, 205, 250, 300]; // km/h bei V8_MAX je Gang
+  let v8Gear = 0, v8Rpm = V8_IDLE, v8LastShift = -9, v8LastT = 0;
+  function updateV8Engine(kmh, load, now){
+    const dt = Math.max(0, Math.min(now - v8LastT, 0.1)); v8LastT = now;
+    const rpmIn = g => kmh / V8_GEARS[g] * V8_MAX;
+    const since = now - v8LastShift;
+    if(since > 0.45){
+      if(v8Gear < V8_GEARS.length-1 && rpmIn(v8Gear) > 2300 + load*3900){ v8Gear++; v8LastShift = now; }
+      else if(v8Gear > 0 && rpmIn(v8Gear) < 1250 + load*1600){ v8Gear--; v8LastShift = now; }
+    }
+    const target = Math.min(V8_MAX, Math.max(V8_IDLE + load*1100, rpmIn(v8Gear)));
+    v8Rpm += (target - v8Rpm) * (1 - Math.exp(-dt/0.07));
+    return now - v8LastShift < 0.11; // true = kurze Zugkraftunterbrechung
+  }
+  // Ein Arbeitsspiel mit 8 ungleichmäßigen Zündimpulsen -> typisches V8-Blubbern
+  function makeV8Wave(){
+    const N = 256, re = new Float32Array(N), im = new Float32Array(N);
+    const amp = [1, 0.62, 0.9, 0.5, 0.96, 0.78, 0.55, 0.86];
+    const off = [0, 0.012, -0.006, 0.016, 0.003, -0.012, 0.010, -0.004];
+    for(let n=1;n<N;n++){
+      const env = 1 / (1 + Math.pow(n/22, 1.7));
+      for(let k=0;k<8;k++){
+        const ph = 2*Math.PI*n*(k/8 + off[k]);
+        re[n] += amp[k]*env*Math.cos(ph);
+        im[n] += amp[k]*env*Math.sin(ph);
+      }
+    }
+    return ctx.createPeriodicWave(re, im);
+  }
 
   function makeSoftClipCurve(amount){
     const n = 2048, curve = new Float32Array(n);
@@ -574,6 +611,32 @@
     vib.connect(vibDepth).connect(etWhine.frequency);
     etWhine.connect(etWhineGain).connect(etBus);
 
+    // ---- V8 Layer ----
+    v8Bus = ctx.createGain(); v8Bus.gain.value = 0;
+    v8Osc = ctx.createOscillator(); v8Osc.setPeriodicWave(makeV8Wave()); v8Osc.frequency.value = V8_IDLE/120;
+    v8Load = ctx.createGain(); v8Load.gain.value = 1;
+    const v8Drive = ctx.createWaveShaper(); v8Drive.curve = makeSoftClipCurve(3); v8Drive.oversample = '2x';
+    const v8Body = ctx.createBiquadFilter(); v8Body.type = 'peaking'; v8Body.frequency.value = 105; v8Body.Q.value = 0.9; v8Body.gain.value = 7;
+    const v8Pipe = ctx.createBiquadFilter(); v8Pipe.type = 'peaking'; v8Pipe.frequency.value = 330; v8Pipe.Q.value = 1.1; v8Pipe.gain.value = 5;
+    v8Low = ctx.createBiquadFilter(); v8Low.type = 'lowpass'; v8Low.Q.value = 0.6; v8Low.frequency.value = 500;
+    v8Osc.connect(v8Load).connect(v8Drive).connect(v8Body).connect(v8Pipe).connect(v8Low).connect(v8Bus).connect(warmth);
+    // unrunder Lauf: langsames Rauschen verstimmt den Motor minimal
+    const wobLen = ctx.sampleRate*4, wobBuf = ctx.createBuffer(1, wobLen, ctx.sampleRate), wd = wobBuf.getChannelData(0);
+    const wobPts = Array.from({length:48}, ()=>Math.random()*2-1);
+    for(let i=0;i<wobLen;i++){
+      const x = i/wobLen*48, a = Math.floor(x), f = (1-Math.cos((x-a)*Math.PI))/2;
+      wd[i] = wobPts[a]*(1-f) + wobPts[(a+1)%48]*f;
+    }
+    const wob = ctx.createBufferSource(); wob.buffer = wobBuf; wob.loop = true;
+    const wobDepth = ctx.createGain(); wobDepth.gain.value = 45; // Cent
+    wob.connect(wobDepth).connect(v8Osc.detune);
+    // Auspuff-Rauheit: Rauschen im Takt der Zündungen
+    const raspBand = ctx.createBiquadFilter(); raspBand.type = 'bandpass'; raspBand.frequency.value = 750; raspBand.Q.value = 0.6;
+    const raspGate = ctx.createGain(); raspGate.gain.value = 0.15;
+    v8Osc.connect(raspGate.gain);
+    v8Rasp = ctx.createGain(); v8Rasp.gain.value = 0;
+    noiseSrc.connect(raspBand).connect(raspGate).connect(v8Rasp).connect(v8Bus);
+
     // dezenter Raum für den "filmischen" Eindruck (synthetische Impulsantwort, keine Samples)
     const irLen = Math.floor(ctx.sampleRate*1.6);
     const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
@@ -590,7 +653,7 @@
     analyser.connect(ctx.destination);
 
     carrier.start(); modulator.start(); subOsc.start(); shimmerOsc.start(); noiseSrc.start();
-    etBassA.start(); etBassB.start(); etChordOscs.forEach(o=>o.start()); etWhine.start(); vib.start();
+    etBassA.start(); etBassB.start(); etChordOscs.forEach(o=>o.start()); etWhine.start(); vib.start(); v8Osc.start(); wob.start();
     audioReady = true;
     carrierOut._ref = carrierOut; // keep refs alive (gc safety, harmless)
   }
@@ -600,11 +663,29 @@
     const t = Math.min(kmh, MAX_KMH) / MAX_KMH;
     const now = ctx.currentTime;
     const p = currentProfile;
-    const isET = p.kind === 'eturbo';
+    const isET = p.kind === 'eturbo', isV8 = p.kind === 'v8';
 
     // weiche Überblendung zwischen E-Turbo- und FM-Klang (knackfrei beim Profilwechsel)
-    fmBus.gain.setTargetAtTime(isET ? 0 : 1, now, 0.15);
+    fmBus.gain.setTargetAtTime(isET || isV8 ? 0 : 1, now, 0.15);
     etBus.gain.setTargetAtTime(isET ? 1 : 0, now, 0.15);
+    v8Bus.gain.setTargetAtTime(isV8 ? 1 : 0, now, 0.15);
+
+    if(isV8){
+      const vol = volSlider.value/100;
+      const load = Math.min(1, boostVal*1.3);
+      const shifting = updateV8Engine(kmh, load, now);
+      const r = (v8Rpm - V8_IDLE) / (V8_MAX - V8_IDLE);
+      v8Osc.frequency.setTargetAtTime(v8Rpm/120, now, 0.03);
+      v8Load.gain.setTargetAtTime(0.55 + load*0.9, now, 0.06);
+      v8Low.frequency.setTargetAtTime(420 + r*1500 + load*2300, now, 0.08);
+      v8Rasp.gain.setTargetAtTime(0.10 + r*0.15 + load*0.45, now, 0.08);
+      noiseFilter.frequency.setTargetAtTime(500 + r*1200, now, 0.15);
+      noiseGain.gain.setTargetAtTime(running ? load * p.whooshMix * vol * 0.32 : 0, now, 0.15);
+      const g = (0.24 + r*0.20 + load*0.34) * vol * (shifting ? 0.4 : 1);
+      master.gain.setTargetAtTime(running ? g : 0, now, shifting ? 0.02 : 0.07);
+      freqLabel.textContent = Math.round(v8Rpm/10)*10 + ' U/min · Gang ' + (v8Gear+1);
+      return;
+    }
 
     if(isET){
       const vol = volSlider.value/100;
@@ -792,7 +873,11 @@
       testSpeedLabel.textContent = Math.round(demoSpeed) + ' KM/H';
     }
 
-    const effTarget = demoMode ? demoSpeed : targetSpeed;
+    // GPS liefert nur ca. 1 Wert/s: gleichmäßig zum neuen Wert laufen statt springen
+    if(gpsSpeed < targetSpeed) gpsSpeed = Math.min(targetSpeed, gpsSpeed + gpsRate*dt);
+    else if(gpsSpeed > targetSpeed) gpsSpeed = Math.max(targetSpeed, gpsSpeed - gpsRate*dt);
+
+    const effTarget = demoMode ? demoSpeed : gpsSpeed;
     currentSpeed += (effTarget-currentSpeed)*0.14;
     if(Math.abs(currentSpeed-effTarget)<0.05) currentSpeed = effTarget;
 
@@ -835,10 +920,19 @@
         kmh=(dist/dt)*3.6;
       }
     }
-    if(kmh!==null && !isNaN(kmh) && kmh>=0) targetSpeed = Math.max(0, Math.min(kmh, MAX_KMH));
+    if(kmh!==null && !isNaN(kmh) && kmh>=0){
+      targetSpeed = kmh < 1.5 ? 0 : Math.min(kmh, MAX_KMH); // GPS-Rauschen im Stand ignorieren
+      const gap = lastTime ? Math.max(0.3, Math.min((pos.timestamp-lastTime)/1000, 3)) : 1;
+      gpsRate = Math.abs(targetSpeed - gpsSpeed) / (gap*1.15);
+    }
     lastPos = pos; lastTime = pos.timestamp;
   }
-  function handleGpsError(){
+  function handleGpsError(err){
+    if(err && err.code !== 1){ // kein Verbot, nur (noch) kein Signal
+      gpsDot.classList.remove('live'); gpsDot.classList.add('warn');
+      gpsStatusText.textContent = 'GPS SUCHT…';
+      return;
+    }
     gpsDot.classList.remove('live'); gpsDot.classList.add('warn');
     gpsStatusText.textContent = 'GPS DENIED';
   }
@@ -849,7 +943,7 @@
       gpsDot.classList.remove('live','warn');
       gpsStatusText.textContent='GPS OFFLINE';
       gpsBtn.classList.remove('on');
-      targetSpeed = 0;
+      targetSpeed = 0; gpsRate = 20; lastPos = null; lastTime = null;
       return;
     }
     watchId = navigator.geolocation.watchPosition(handlePosition, handleGpsError, {enableHighAccuracy:true, maximumAge:500, timeout:8000});
