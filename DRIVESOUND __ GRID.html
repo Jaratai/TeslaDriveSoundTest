@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
+<title>DRIVESOUND // GRID</title>
+<meta name="claude:search" content="Synthetischer E-Auto-Sound im Browser mit Tron-Optik in Rot und Schwarz. Man hält eine GAS-Taste oder die Leertaste, ein Tacho zeigt km/h, und der Klang schwillt beim Beschleunigen an. Mehrere Soundprofile, darunter E-Sport, E-Turbo, Electric GT und Cyber Pulse. Ein Engine-Sound-Simulator mit Web Audio.">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#02050A;
+    --panel:#050B14;
+    --panel-2:#081120;
+    --line:#3A0E14;
+    --cyan:#FF1E3C;
+    --cyan-dim:#661018;
+    --amber:#FF6A2B;
+    --text:#DFF8FA;
+    --text-dim:#4E7480;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; padding:0; min-height:100%;
+    background:var(--bg);
+    color:var(--text);
+    font-family:'JetBrains Mono', monospace;
+    overflow-x:hidden;
+    -webkit-user-select:none; user-select:none;
+    position:relative;
+  }
+  /* Tron floor grid */
+  .grid-floor{
+    position:fixed; left:0; right:0; bottom:0; height:46vh;
+    background-image:
+      linear-gradient(rgba(255,30,60,0.14) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,30,60,0.14) 1px, transparent 1px);
+    background-size: 42px 42px;
+    transform: perspective(320px) rotateX(62deg);
+    transform-origin:bottom;
+    mask-image: linear-gradient(to top, black 0%, transparent 85%);
+    -webkit-mask-image: linear-gradient(to top, black 0%, transparent 85%);
+    opacity:0.5;
+    pointer-events:none;
+    z-index:0;
+  }
+  .grid-glow-top{
+    position:fixed; top:0; left:0; right:0; height:40vh;
+    background: radial-gradient(700px 240px at 50% 0%, rgba(255,30,60,0.10), transparent 70%);
+    pointer-events:none; z-index:0;
+  }
+
+  .app{
+    position:relative; z-index:1;
+    max-width:1120px; margin:0 auto;
+    padding:22px 18px 44px;
+  }
+
+  header{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:20px;
+  }
+  .brand{display:flex; align-items:center; gap:12px;}
+  .brand-mark{
+    width:38px; height:38px;
+    position:relative;
+    clip-path:polygon(20% 0,80% 0,100% 20%,100% 80%,80% 100%,20% 100%,0 80%,0 20%);
+    background:radial-gradient(circle at 35% 25%, #1A0509, var(--panel-2) 70%);
+    border:1px solid var(--cyan);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 0 18px rgba(255,30,60,0.5), inset 0 0 12px rgba(255,30,60,0.18);
+  }
+  .brand-mark::after{
+    content:'';
+    position:absolute; inset:-6px;
+    clip-path:polygon(20% 0,80% 0,100% 20%,100% 80%,80% 100%,20% 100%,0 80%,0 20%);
+    border:1px solid rgba(255,30,60,0.25);
+    pointer-events:none;
+  }
+  .brand-mark svg{width:17px; height:17px; color:var(--cyan); filter:drop-shadow(0 0 4px rgba(255,30,60,0.8));}
+  .brand-name{
+    font-family:'Orbitron', sans-serif; font-weight:700; font-size:15px;
+    letter-spacing:0.08em; color:var(--text);
+  }
+  .brand-name span{color:var(--text-dim); font-weight:500; font-size:11px; display:block; letter-spacing:0.16em; margin-top:1px;}
+  .status-pill{
+    display:flex; align-items:center; gap:7px;
+    font-size:10px; letter-spacing:0.12em; text-transform:uppercase;
+    color:var(--text-dim);
+    background:var(--panel-2);
+    border:1px solid var(--line);
+    padding:7px 12px 7px 9px;
+    clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px);
+  }
+  .dot{width:7px; height:7px; border-radius:50%; background:var(--text-dim); transition:all .3s;}
+  .dot.live{background:var(--cyan); box-shadow:0 0 10px var(--cyan);}
+  .dot.warn{background:var(--amber); box-shadow:0 0 10px var(--amber);}
+
+  .layout{
+    display:grid;
+    grid-template-columns: 1fr 300px;
+    gap:16px;
+  }
+  @media (max-width: 860px){ .layout{grid-template-columns:1fr;} }
+
+  .panel{
+    background:linear-gradient(180deg, var(--panel), var(--panel-2));
+    border:1px solid var(--line);
+    clip-path:polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px);
+    padding:20px;
+    position:relative;
+  }
+  .panel::before{
+    content:''; position:absolute; inset:0;
+    box-shadow: inset 0 0 40px rgba(255,30,60,0.03);
+    pointer-events:none;
+  }
+  .corner-tag{
+    position:absolute; top:10px; right:16px;
+    font-size:9px; letter-spacing:0.18em; color:var(--cyan-dim); text-transform:uppercase;
+  }
+
+  /* Gauge */
+  .gauge-wrap{position:relative; display:flex; flex-direction:column; align-items:center; padding:14px 10px 6px;}
+  canvas#gauge{width:100%; max-width:420px; height:auto; display:block;}
+  .readout{
+    position:absolute; top:52%; left:50%; transform:translate(-50%,-50%);
+    text-align:center; pointer-events:none;
+  }
+  .speed-val{
+    font-family:'Orbitron', sans-serif; font-weight:900; font-size:58px; line-height:1;
+    letter-spacing:0.01em; color:var(--text);
+    text-shadow:0 0 24px rgba(255,30,60,0.35);
+  }
+  .speed-unit{font-size:11px; color:var(--cyan-dim); letter-spacing:0.24em; margin-top:6px;}
+  .profile-tag{
+    margin-top:12px; font-family:'Orbitron', sans-serif;
+    font-size:11px; letter-spacing:0.14em; text-transform:uppercase;
+    color:var(--cyan); font-weight:700;
+  }
+
+  /* Boost meter */
+  .boost-box{ margin-top:6px; }
+  .boost-label{
+    display:flex; justify-content:space-between; align-items:baseline;
+    font-size:9px; letter-spacing:0.18em; text-transform:uppercase; color:var(--text-dim);
+    margin-bottom:8px;
+  }
+  .boost-label b{color:var(--cyan);}
+  .boost-bar{
+    display:flex; gap:3px; height:16px;
+  }
+  .boost-seg{
+    flex:1; background:#0B1926; border:1px solid var(--line);
+    clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);
+  }
+  .boost-seg.on{background:var(--cyan); box-shadow:0 0 8px var(--cyan); border-color:var(--cyan);}
+  .boost-seg.hot{background:var(--amber); box-shadow:0 0 10px var(--amber); border-color:var(--amber);}
+
+  /* Scope */
+  .scope-box{ margin-top:16px; border-top:1px solid var(--line); padding-top:14px; }
+  .scope-label{
+    display:flex; justify-content:space-between; align-items:baseline;
+    font-size:9px; letter-spacing:0.18em; text-transform:uppercase; color:var(--text-dim);
+    margin-bottom:8px;
+  }
+  canvas#scope{width:100%; height:60px; display:block; background:#020609; border:1px solid var(--line);}
+
+  /* Controls */
+  .controls-row{ display:flex; align-items:center; gap:12px; margin-top:18px; }
+  .btn-main{
+    flex:1; display:flex; align-items:center; justify-content:center; gap:9px;
+    padding:15px 18px;
+    clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);
+    border:1px solid var(--cyan);
+    font-family:'Orbitron', sans-serif; font-weight:700; font-size:12.5px; letter-spacing:0.1em; text-transform:uppercase;
+    cursor:pointer;
+    background:var(--cyan);
+    color:#02141A;
+    transition:transform .12s, box-shadow .2s;
+    box-shadow:0 0 20px rgba(255,30,60,0.35);
+  }
+  .btn-main.active{
+    background:transparent; color:var(--cyan);
+    box-shadow:0 0 14px rgba(255,30,60,0.15) inset;
+  }
+  .btn-main:active{transform:scale(0.98);}
+  .btn-gps{
+    padding:15px 16px;
+    clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);
+    border:1px solid var(--line);
+    background:var(--panel-2);
+    color:var(--text-dim);
+    font-size:10.5px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;
+    cursor:pointer; display:flex; align-items:center; gap:8px;
+  }
+  .btn-gps.on{color:var(--cyan); border-color:var(--cyan-dim);}
+
+  .test-panel{
+    margin-top:12px; padding:14px;
+    background:var(--panel-2); border:1px solid var(--line);
+    clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+    display:none;
+  }
+  .test-panel.show{display:block;}
+  .test-panel input[type=range]{ margin-top:10px; }
+  .test-buttons{ display:flex; gap:8px; margin-top:12px; }
+  .btn-small{
+    flex:1; padding:11px;
+    font-family:'Orbitron', sans-serif; font-size:10px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;
+    border:1px solid var(--cyan); background:transparent; color:var(--cyan);
+    cursor:pointer;
+    clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);
+  }
+  .btn-gas{
+    width:100%; margin-top:14px; padding:22px 14px;
+    font-family:'Orbitron', sans-serif; font-size:13px; font-weight:900; letter-spacing:0.14em; text-transform:uppercase;
+    border:1px solid var(--cyan); background:rgba(255,30,60,0.08); color:var(--cyan);
+    cursor:pointer; touch-action:none;
+    clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);
+    transition:background .1s, box-shadow .1s;
+  }
+  .btn-gas.pressed{background:var(--cyan); color:#1A0509; box-shadow:0 0 30px rgba(255,30,60,0.6);}
+  .btn-small:active{background:rgba(255,30,60,0.18);}
+  .btn-small.active{background:var(--cyan); color:#1A0509;}
+
+  .volume-row{ display:flex; align-items:center; gap:12px; margin-top:16px; }
+  .volume-row svg{flex-shrink:0; color:var(--text-dim);}
+  input[type=range]{ -webkit-appearance:none; appearance:none; width:100%; height:3px; background:var(--line); outline:none; }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; appearance:none;
+    width:14px; height:14px;
+    clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);
+    background:var(--cyan); box-shadow:0 0 10px var(--cyan); cursor:pointer;
+  }
+  .vol-val{font-size:11px; color:var(--text-dim); width:34px; text-align:right;}
+
+  .side-title{
+    font-family:'Orbitron', sans-serif;
+    font-size:10px; letter-spacing:0.18em; text-transform:uppercase; color:var(--text-dim);
+    margin:0 0 14px 2px;
+  }
+  .profile-list{display:flex; flex-direction:column; gap:8px;}
+  .profile{
+    display:flex; align-items:center; gap:11px;
+    padding:12px 12px;
+    border:1px solid var(--line);
+    clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+    cursor:pointer;
+    background:var(--panel-2);
+    transition:border-color .15s, background .15s;
+  }
+  .profile:hover{border-color:var(--cyan-dim);}
+  .profile.selected{ background:rgba(255,30,60,0.06); border-color:var(--cyan); }
+  .wave-icon{ width:26px; height:26px; flex-shrink:0; display:flex; align-items:center; justify-content:center; }
+  .wave-icon svg{width:100%; height:100%;}
+  .profile-name{font-family:'Orbitron', sans-serif; font-size:11.5px; font-weight:700; letter-spacing:0.03em;}
+  .profile-desc{font-size:10px; color:var(--text-dim); margin-top:3px; line-height:1.4;}
+  .profile-radio{
+    margin-left:auto; width:12px; height:12px;
+    clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);
+    border:1px solid var(--line); flex-shrink:0;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .profile.selected .profile-radio{background:var(--cyan); box-shadow:0 0 8px var(--cyan);}
+
+  .footnote{
+    margin-top:16px; font-size:10.5px; line-height:1.6; color:var(--text-dim);
+    padding:12px 14px;
+    background:var(--panel-2);
+    border:1px solid var(--line);
+    clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+  }
+  .footnote b{color:var(--cyan);}
+</style>
+</head>
+<body>
+<div class="grid-glow-top"></div>
+<div class="grid-floor"></div>
+
+<div class="app">
+
+  <header>
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none">
+          <path d="M12 1.5L4 13h6.2L9 22.5 20 10h-6.6L12 1.5z" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="brand-name">DRIVESOUND<span>ELECTRIC PERFORMANCE GRID</span></div>
+    </div>
+    <div class="status-pill">
+      <div class="dot" id="gpsDot"></div>
+      <span id="gpsStatusText">GPS OFFLINE</span>
+    </div>
+  </header>
+
+  <div class="layout">
+
+    <div class="panel">
+      <div class="corner-tag">SYS.01</div>
+      <div class="gauge-wrap">
+        <canvas id="gauge" width="420" height="290"></canvas>
+        <div class="readout">
+          <div class="speed-val" id="speedVal">0</div>
+          <div class="speed-unit">KM/H</div>
+          <div class="profile-tag" id="profileTag">E-SPORT</div>
+        </div>
+      </div>
+
+      <div class="boost-box">
+        <div class="boost-label"><span>Boost / Acceleration</span><b id="boostPct">0%</b></div>
+        <div class="boost-bar" id="boostBar"></div>
+      </div>
+
+      <div class="scope-box">
+        <div class="scope-label"><span>Waveform</span><span id="freqLabel">0 Hz</span></div>
+        <canvas id="scope" width="900" height="120"></canvas>
+      </div>
+
+      <div class="controls-row">
+        <button class="btn-main" id="startBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M6 4l14 8-14 8V4z" fill="currentColor"/></svg>
+          Activate
+        </button>
+        <button class="btn-gps" id="gpsBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+          GPS Link
+        </button>
+        <button class="btn-gps" id="testToggleBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h4l2-8 4 16 2-8h4"/></svg>
+          Test-Modus
+        </button>
+      </div>
+
+      <div class="test-panel" id="testPanel">
+        <div class="scope-label"><span>Manuelle Geschwindigkeit</span><span id="testSpeedLabel">0 KM/H</span></div>
+        <input type="range" id="testSlider" min="0" max="280" value="0">
+        <button class="btn-gas" id="gasBtn">▲ GAS — gedrückt halten (oder Leertaste)</button>
+        <div class="test-buttons">
+          <button class="btn-small" id="kickdownBtn">⚡ Kickdown</button>
+          <button class="btn-small" id="sweepBtn">↻ Auto-Sweep</button>
+        </div>
+      </div>
+
+      <div class="volume-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/></svg>
+        <input type="range" id="volSlider" min="0" max="100" value="70">
+        <span class="vol-val" id="volVal">70%</span>
+      </div>
+
+      <div class="footnote">
+        <b>Info:</b> Simuliert den Charakter moderner E-Performance-Sounds (E-Sport/E-Turbo: Bass-Body + Harmonie-Layer + Turbinen-Whine, übrige Profile: FM-Synthese, jeweils mit beschleunigungsreaktivem Whoosh). Test-Modus: <b>GAS</b> gedrückt halten oder Leertaste. — keine lizenzierten Samples, reine Synthese im Browser. Browser-Audio funktioniert im Tesla-Browser je nach Softwareversion evtl. nur im Stand.
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="corner-tag">SYS.02</div>
+      <div class="side-title">Sound Profile</div>
+      <div class="profile-list" id="profileList"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+(function(){
+
+  // ---------- Sound profiles: warm, filmisch, "sportlich-präsent statt schrill" (Porsche/BMW-Prinzip) ----------
+  const PROFILES = [
+    // E-Sport: wie E-Turbo, aber mit stärker steigendem, "singendem" Grundton und fast ohne Turbine
+    { id:'esport',  name:'E-Sport',          desc:'Sonor und sportlich — klarer, steigender Ton mit sattem Bass, kaum Pfeifen',
+      kind:'eturbo', baseHz:52, spanHz:150, boostHz:12, whooshMix:0.25,
+      chordMults:[1.5, 2, 3], chordCut:[600, 1400, 2200], chordQ:0.9, chordGain:[0.05, 0.08, 0.30],
+      bassCut:[180, 600, 1200], whine:0.5, voiceDb:7, voiceMult:3 },
+    // E-Turbo: eigener Layer-Synth (Bass-Body + Harmonie-Akkord + Turbinen-Whine), Stil moderner E-Performance-SUVs
+    { id:'eturbo',  name:'E-Turbo',          desc:'Tief, futuristisch, Turbinen-Schub — schwillt beim Beschleunigen mächtig an',
+      kind:'eturbo', baseHz:42, spanHz:78, boostHz:14, whooshMix:0.35 },
+    { id:'gt',     name:'Electric GT',      desc:'Warm, kinoreif, satt — schwillt weich bei Beschleunigung an',
+      carrierBase:75,  carrierSpan:340, ratio:1.5, indexBase:0.3, indexBoost:1.3, subMix:0.65, whooshMix:0.28, shimmer:0.1,  filterBase:380, filterSpan:1900 },
+    { id:'turbo',   name:'Turbo Flux',       desc:'Präsent und sportlich, aber kontrolliert — kein Fauchen',
+      carrierBase:100, carrierSpan:460, ratio:2.0, indexBase:0.4, indexBoost:1.9, subMix:0.4,  whooshMix:0.4,  shimmer:0.08, filterBase:520, filterSpan:2600 },
+    { id:'cyber',   name:'Cyber Pulse',      desc:'Synthwave-Signature, weich pulsierend statt metallisch',
+      carrierBase:115, carrierSpan:420, ratio:2.0, indexBase:0.42,indexBoost:1.6, subMix:0.45, whooshMix:0.26, shimmer:0.18, filterBase:460, filterSpan:2400 },
+    { id:'quantum', name:'Quantum Drift',    desc:'Ätherisch, minimal, sehr sanfte Textur',
+      carrierBase:55,  carrierSpan:190, ratio:1.2, indexBase:0.16,indexBoost:0.8, subMix:0.72, whooshMix:0.14, shimmer:0.3,  filterBase:280, filterSpan:1300 },
+  ];
+
+
+  let currentProfile = PROFILES[0];
+
+  // ---------- DOM ----------
+  const startBtn = document.getElementById('startBtn');
+  const gpsBtn = document.getElementById('gpsBtn');
+  const gpsDot = document.getElementById('gpsDot');
+  const gpsStatusText = document.getElementById('gpsStatusText');
+  const speedVal = document.getElementById('speedVal');
+  const profileTag = document.getElementById('profileTag');
+  const freqLabel = document.getElementById('freqLabel');
+  const volSlider = document.getElementById('volSlider');
+  const volVal = document.getElementById('volVal');
+  const profileListEl = document.getElementById('profileList');
+  const boostBar = document.getElementById('boostBar');
+  const boostPct = document.getElementById('boostPct');
+
+  const MAX_KMH = 280;
+  let currentSpeed = 0, targetSpeed = 0, prevSpeedForBoost = 0;
+  let demoMode = false, demoSpeed = 0, sweeping = false, sweepDir = 1;
+  let boost = 0; // 0..1, envelope-followed acceleration intensity
+  let running = false;
+  let watchId = null;
+
+  // ---------- Boost meter (12 segments) ----------
+  const SEG_COUNT = 16;
+  for(let i=0;i<SEG_COUNT;i++){
+    const s = document.createElement('div');
+    s.className = 'boost-seg';
+    boostBar.appendChild(s);
+  }
+  function drawBoost(){
+    const segs = boostBar.children;
+    const lit = Math.round(boost*SEG_COUNT);
+    for(let i=0;i<SEG_COUNT;i++){
+      segs[i].classList.remove('on','hot');
+      if(i<lit){ segs[i].classList.add(i>SEG_COUNT*0.8 ? 'hot':'on'); }
+    }
+    boostPct.textContent = Math.round(boost*100)+'%';
+  }
+
+  // ---------- Profile list UI ----------
+  function waveIconSvg(id){
+    const icons = {
+      esport:  'M2 17 C 8 17, 12 6, 26 3',
+      eturbo:  'M2 16 C 6 16, 8 4, 13 4 C 18 4, 18 12, 26 12 M2 10 L10 10',
+      gt:      'M2 13 C 6 3, 10 3, 13 13 C 16 22, 20 22, 24 13',
+      turbo:   'M2 16 L6 6 L10 16 L14 4 L18 16 L22 8 L26 16',
+      cyber:   'M2 13 L6 5 L9 13 L12 5 L15 13 L18 5 L21 13 L26 13',
+      quantum: 'M2 13 C 8 8, 8 18, 14 13 C 20 8, 20 18, 26 13'
+    };
+    return `<svg viewBox="0 0 28 20" fill="none"><path d="${icons[id]}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  }
+
+  PROFILES.forEach(p=>{
+    const el = document.createElement('div');
+    el.className = 'profile' + (p.id===currentProfile.id ? ' selected':'');
+    el.dataset.id = p.id;
+    el.innerHTML = `
+      <div class="wave-icon" style="color:${p.id===currentProfile.id ? 'var(--cyan)':'var(--text-dim)'}">${waveIconSvg(p.id)}</div>
+      <div>
+        <div class="profile-name">${p.name.toUpperCase()}</div>
+        <div class="profile-desc">${p.desc}</div>
+      </div>
+      <div class="profile-radio"></div>
+    `;
+    el.addEventListener('click', ()=> selectProfile(p.id));
+    profileListEl.appendChild(el);
+  });
+
+  function selectProfile(id){
+    currentProfile = PROFILES.find(p=>p.id===id);
+    profileTag.textContent = currentProfile.name.toUpperCase();
+    [...profileListEl.children].forEach(el=>{
+      const active = el.dataset.id === id;
+      el.classList.toggle('selected', active);
+      el.querySelector('.wave-icon').style.color = active ? 'var(--cyan)' : 'var(--text-dim)';
+    });
+  }
+
+  // ---------- Audio engine: FM carrier/modulator + sub + filtered whoosh noise ----------
+  let ctx, master, filter, warmth, analyser;
+  let carrier, modulator, modGain, subOsc, shimmerOsc;
+  let noiseSrc, noiseFilter, noiseGain;
+  let fmBus, etBus, etVoice, etBassA, etBassB, etBassFilter, etBassGain, etChordOscs, etChordFilter, etChordGain, etWhine, etWhineGain;
+  let audioReady = false;
+
+  function makeSoftClipCurve(amount){
+    const n = 2048, curve = new Float32Array(n);
+    for(let i=0;i<n;i++){
+      const x = (i*2)/n - 1;
+      curve[i] = Math.tanh(x*amount) / Math.tanh(amount);
+    }
+    return curve;
+  }
+
+  function buildAudioGraph(){
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+    master = ctx.createGain();
+    master.gain.value = 0;
+
+    filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 500;
+    filter.Q.value = 0.7;
+
+    // gentle soft-clip saturation for warmth ("satt" statt scharf) — no harsh edges
+    warmth = ctx.createWaveShaper();
+    warmth.curve = makeSoftClipCurve(1.6);
+    warmth.oversample = '2x';
+
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+
+    // FM pair: modulator -> carrier frequency
+    carrier = ctx.createOscillator(); carrier.type = 'sine';
+    modulator = ctx.createOscillator(); modulator.type = 'sine';
+    modGain = ctx.createGain(); modGain.gain.value = 0;
+    modulator.connect(modGain).connect(carrier.frequency);
+
+    const carrierOut = ctx.createGain(); carrierOut.gain.value = 0.5;
+    carrier.connect(carrierOut).connect(filter);
+
+    // sub layer — carries most of the "satt/warm" body
+    subOsc = ctx.createOscillator(); subOsc.type = 'sine';
+    const subOut = ctx.createGain(); subOut.gain.value = 0.62;
+    subOsc.connect(subOut).connect(filter);
+
+    // shimmer layer (slightly detuned triangle, subtle)
+    shimmerOsc = ctx.createOscillator(); shimmerOsc.type = 'triangle';
+    const shimmerOut = ctx.createGain(); shimmerOut.gain.value = 0.08;
+    shimmerOsc.connect(shimmerOut).connect(filter);
+    shimmerOsc.detune.value = 6;
+
+    // whoosh noise layer, bandpassed, driven by boost envelope — kept subtle
+    const bufferSize = 2*ctx.sampleRate;
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const out = noiseBuffer.getChannelData(0);
+    for(let i=0;i<bufferSize;i++) out[i] = Math.random()*2-1;
+    noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = noiseBuffer; noiseSrc.loop = true;
+    noiseFilter = ctx.createBiquadFilter();
+    noiseFilter.type = 'bandpass';
+    noiseFilter.frequency.value = 1400;
+    noiseFilter.Q.value = 0.5;
+    noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
+    noiseSrc.connect(noiseFilter).connect(noiseGain).connect(warmth);
+
+    // FM-Profile laufen über fmBus, E-Turbo über etBus — Umschalten per weicher Überblendung
+    fmBus = ctx.createGain(); fmBus.gain.value = 0;
+    etBus = ctx.createGain(); etBus.gain.value = 1;
+    filter.connect(fmBus).connect(warmth);
+    // "Stimme": mitlaufender Resonanzbereich, der den Ton sonor/singend macht (pro Profil in dB)
+    etVoice = ctx.createBiquadFilter(); etVoice.type = 'peaking'; etVoice.Q.value = 1.6; etVoice.gain.value = 0; etVoice.frequency.value = 300;
+    etBus.connect(etVoice).connect(warmth);
+
+    // ---- E-Turbo Layer ----
+    // 1) Bass-Body: zwei leicht verstimmte Sägezähne, tiefpassgefiltert -> satter, warmer Druck
+    etBassFilter = ctx.createBiquadFilter(); etBassFilter.type = 'lowpass'; etBassFilter.Q.value = 1.4; etBassFilter.frequency.value = 220;
+    etBassGain = ctx.createGain(); etBassGain.gain.value = 0.3;
+    etBassA = ctx.createOscillator(); etBassA.type = 'sawtooth';
+    etBassB = ctx.createOscillator(); etBassB.type = 'sawtooth'; etBassB.detune.value = 11;
+    etBassA.connect(etBassFilter); etBassB.connect(etBassFilter);
+    etBassFilter.connect(etBassGain).connect(etBus);
+
+    // 2) Harmonie-Layer: Oktave, Quinte, Doppel-Oktave -> öffnet sich beim Beschleunigen ("Raumschiff-Akkord")
+    etChordFilter = ctx.createBiquadFilter(); etChordFilter.type = 'lowpass'; etChordFilter.Q.value = 1.1; etChordFilter.frequency.value = 600;
+    etChordGain = ctx.createGain(); etChordGain.gain.value = 0;
+    etChordOscs = [2, 3, 4.02].map((mult, i)=>{
+      const o = ctx.createOscillator(); o.type = i===1 ? 'sawtooth' : 'triangle';
+      const g = ctx.createGain(); g.gain.value = [0.5, 0.22, 0.3][i];
+      o.connect(g).connect(etChordFilter);
+      o._mult = mult;
+      return o;
+    });
+    etChordFilter.connect(etChordGain).connect(etBus);
+
+    // 3) Turbinen-Whine: hoher Sinus mit leichtem Vibrato, steigt mit dem Tempo
+    etWhine = ctx.createOscillator(); etWhine.type = 'sine';
+    etWhineGain = ctx.createGain(); etWhineGain.gain.value = 0;
+    const vib = ctx.createOscillator(); vib.frequency.value = 5.3;
+    const vibDepth = ctx.createGain(); vibDepth.gain.value = 3;
+    vib.connect(vibDepth).connect(etWhine.frequency);
+    etWhine.connect(etWhineGain).connect(etBus);
+
+    // dezenter Raum für den "filmischen" Eindruck (synthetische Impulsantwort, keine Samples)
+    const irLen = Math.floor(ctx.sampleRate*1.6);
+    const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
+    for(let ch=0; ch<2; ch++){
+      const d = ir.getChannelData(ch);
+      for(let i=0;i<irLen;i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/irLen, 3);
+    }
+    const reverb = ctx.createConvolver(); reverb.buffer = ir;
+    const reverbWet = ctx.createGain(); reverbWet.gain.value = 0.16;
+
+    warmth.connect(master);
+    master.connect(analyser);
+    master.connect(reverb).connect(reverbWet).connect(analyser);
+    analyser.connect(ctx.destination);
+
+    carrier.start(); modulator.start(); subOsc.start(); shimmerOsc.start(); noiseSrc.start();
+    etBassA.start(); etBassB.start(); etChordOscs.forEach(o=>o.start()); etWhine.start(); vib.start();
+    audioReady = true;
+    carrierOut._ref = carrierOut; // keep refs alive (gc safety, harmless)
+  }
+
+  function updateAudioFromSpeed(kmh, boostVal){
+    if(!audioReady) return;
+    const t = Math.min(kmh, MAX_KMH) / MAX_KMH;
+    const now = ctx.currentTime;
+    const p = currentProfile;
+    const isET = p.kind === 'eturbo';
+
+    // weiche Überblendung zwischen E-Turbo- und FM-Klang (knackfrei beim Profilwechsel)
+    fmBus.gain.setTargetAtTime(isET ? 0 : 1, now, 0.15);
+    etBus.gain.setTargetAtTime(isET ? 1 : 0, now, 0.15);
+
+    if(isET){
+      const vol = volSlider.value/100;
+      // Grundton steigt mit dem Tempo, Beschleunigung schiebt ihn zusätzlich hoch ("Schub")
+      // Profil-Feinwerte (Standardwerte = E-Turbo)
+      const q = Object.assign({ chordMults:[2, 3, 4.02], chordCut:[450, 900, 1900], chordQ:1.1, chordGain:[0.03, 0.05, 0.32],
+                                bassCut:[160, 420, 1100], whine:1, voiceDb:0, voiceMult:4 }, p);
+      const base = p.baseHz + t*p.spanHz + boostVal*p.boostHz;
+      etBassA.frequency.setTargetAtTime(base, now, 0.15);
+      etBassB.frequency.setTargetAtTime(base, now, 0.15);
+      etBassFilter.frequency.setTargetAtTime(q.bassCut[0] + t*q.bassCut[1] + boostVal*q.bassCut[2], now, 0.12);
+      etVoice.frequency.setTargetAtTime(base*q.voiceMult, now, 0.15);
+      etVoice.gain.setTargetAtTime(q.voiceDb * (0.6 + 0.4*boostVal), now, 0.15);
+      etBassGain.gain.setTargetAtTime(0.28 + boostVal*0.22, now, 0.12);
+
+      // Harmonie-Layer: bei Konstantfahrt fast weg, beim Beschleunigen öffnet der Filter -> "Raumschiff"-Schwall
+      etChordOscs.forEach((o,i)=>o.frequency.setTargetAtTime(base*q.chordMults[i], now, 0.15));
+      etChordFilter.Q.setTargetAtTime(q.chordQ, now, 0.1);
+      etChordFilter.frequency.setTargetAtTime(q.chordCut[0] + t*q.chordCut[1] + boostVal*q.chordCut[2], now, 0.1);
+      etChordGain.gain.setTargetAtTime(q.chordGain[0] + t*q.chordGain[1] + boostVal*q.chordGain[2], now, 0.1);
+
+      // Turbine
+      etWhine.frequency.setTargetAtTime(480 + t*1300 + boostVal*200, now, 0.2);
+      etWhineGain.gain.setTargetAtTime((0.003 + t*0.010 + boostVal*0.016) * q.whine, now, 0.15);
+
+      // Luft / Whoosh
+      noiseFilter.frequency.setTargetAtTime(500 + t*1600 + boostVal*1500, now, 0.15);
+      noiseGain.gain.setTargetAtTime(running ? (0.1*t + boostVal) * p.whooshMix * vol * 0.32 : 0, now, 0.15);
+
+      // Lautstärke: leise beim Cruisen, laut beim Beschleunigen
+      const targetGain = running ? (0.05 + (0.10 + t*0.16 + boostVal*0.45) * vol) : 0;
+      master.gain.setTargetAtTime(targetGain, now, 0.12);
+
+      freqLabel.textContent = Math.round(base) + ' Hz';
+      return;
+    }
+
+    const carrierFreq = p.carrierBase + t * p.carrierSpan;
+    const modFreq = carrierFreq * p.ratio;
+    const modIndex = (p.indexBase + boostVal * p.indexBoost) * carrierFreq * 0.5;
+
+    carrier.frequency.setTargetAtTime(carrierFreq, now, 0.18);
+    modulator.frequency.setTargetAtTime(modFreq, now, 0.18);
+    modGain.gain.setTargetAtTime(modIndex, now, 0.16);
+
+    subOsc.frequency.setTargetAtTime(carrierFreq/2, now, 0.2);
+    shimmerOsc.frequency.setTargetAtTime(carrierFreq*1.5, now, 0.2);
+
+    const cutoff = p.filterBase + t*p.filterSpan + boostVal*700;
+    filter.frequency.setTargetAtTime(cutoff, now, 0.18);
+
+    noiseFilter.frequency.setTargetAtTime(600 + t*1800 + boostVal*900, now, 0.18);
+    const vol = volSlider.value/100;
+    noiseGain.gain.setTargetAtTime(running ? boostVal * p.whooshMix * vol * 0.32 : 0, now, 0.2);
+
+    const idleFloor = running ? 0.07 : 0;
+    const targetGain = running ? (idleFloor + (0.13 + t*0.34 + boostVal*0.16) * vol) : 0;
+    master.gain.setTargetAtTime(targetGain, now, 0.22);
+
+    freqLabel.textContent = Math.round(carrierFreq) + ' Hz';
+  }
+
+  // ---------- Gauge ----------
+  const gaugeCanvas = document.getElementById('gauge');
+  const gctx = gaugeCanvas.getContext('2d');
+  const DPR = Math.min(window.devicePixelRatio||1, 2);
+  function fitCanvas(canvas, cssW, cssH){
+    canvas.width = cssW*DPR; canvas.height = cssH*DPR;
+    canvas.style.width = cssW+'px'; canvas.style.height = cssH+'px';
+  }
+  fitCanvas(gaugeCanvas, 420, 290);
+  gctx.scale(DPR, DPR);
+
+  const START_ANGLE = Math.PI*0.78, END_ANGLE = Math.PI*2.22;
+  const CX = 210, CY = 166, R = 140;
+  function angleForSpeed(kmh){
+    const t = Math.min(kmh, MAX_KMH)/MAX_KMH;
+    return START_ANGLE + t*(END_ANGLE-START_ANGLE);
+  }
+  function drawGauge(kmh){
+    gctx.clearRect(0,0,420,290);
+
+    // segmented track (Tron light-cycle style ticks instead of solid arc)
+    const totalSeg = 54;
+    for(let i=0;i<totalSeg;i++){
+      const f = i/(totalSeg-1);
+      const ang = START_ANGLE + f*(END_ANGLE-START_ANGLE);
+      const isLit = ang <= angleForSpeed(kmh) + 0.001;
+      const inner = R-11, outer = R+3;
+      const x1 = CX+Math.cos(ang)*inner, y1 = CY+Math.sin(ang)*inner;
+      const x2 = CX+Math.cos(ang)*outer, y2 = CY+Math.sin(ang)*outer;
+      gctx.beginPath(); gctx.moveTo(x1,y1); gctx.lineTo(x2,y2);
+      gctx.lineWidth = 2.4;
+      if(isLit){
+        gctx.strokeStyle = f>0.85 ? '#FF6A2B' : '#FF1E3C';
+        gctx.shadowColor = f>0.85 ? '#FF6A2B' : '#FF1E3C';
+        gctx.shadowBlur = 8;
+      } else {
+        gctx.strokeStyle = '#3A0E14';
+        gctx.shadowBlur = 0;
+      }
+      gctx.stroke();
+    }
+    gctx.shadowBlur = 0;
+
+    // outer ring
+    gctx.beginPath();
+    gctx.arc(CX, CY, R+14, START_ANGLE, END_ANGLE);
+    gctx.strokeStyle = 'rgba(255,30,60,0.12)';
+    gctx.lineWidth = 1;
+    gctx.stroke();
+
+    // labels
+    for(let v=0; v<=MAX_KMH; v+=40){
+      const ang = angleForSpeed(v);
+      const lx = CX+Math.cos(ang)*(R-30), ly = CY+Math.sin(ang)*(R-30);
+      gctx.fillStyle = v<=kmh ? '#FF1E3C' : '#7A3A40';
+      gctx.font = '10px JetBrains Mono, monospace';
+      gctx.textAlign = 'center'; gctx.textBaseline='middle';
+      gctx.fillText(v, lx, ly);
+    }
+  }
+
+  // ---------- Scope ----------
+  const scopeCanvas = document.getElementById('scope');
+  const sctx = scopeCanvas.getContext('2d');
+  fitCanvas(scopeCanvas, scopeCanvas.clientWidth || 900, 60);
+  sctx.scale(DPR, DPR);
+  let scopeData = null;
+
+  function drawScope(){
+    const w = scopeCanvas.width/DPR, h = scopeCanvas.height/DPR;
+    sctx.clearRect(0,0,w,h);
+    sctx.fillStyle = '#020609'; sctx.fillRect(0,0,w,h);
+
+    // faint grid
+    sctx.strokeStyle = 'rgba(255,30,60,0.06)';
+    sctx.lineWidth = 1;
+    for(let x=0;x<w;x+=30){ sctx.beginPath(); sctx.moveTo(x,0); sctx.lineTo(x,h); sctx.stroke(); }
+
+    if(audioReady && running){
+      if(!scopeData) scopeData = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(scopeData);
+      sctx.beginPath();
+      sctx.lineWidth = 1.5;
+      sctx.strokeStyle = '#FF1E3C';
+      sctx.shadowColor = 'rgba(255,30,60,0.7)';
+      sctx.shadowBlur = 7;
+      const step = w/scopeData.length;
+      for(let i=0;i<scopeData.length;i++){
+        const v = scopeData[i]/128.0;
+        const y = v*h/2, x=i*step;
+        if(i===0) sctx.moveTo(x,y); else sctx.lineTo(x,y);
+      }
+      sctx.stroke();
+      sctx.shadowBlur = 0;
+    } else {
+      sctx.beginPath(); sctx.strokeStyle = '#3A0E14'; sctx.lineWidth=1;
+      sctx.moveTo(0,h/2); sctx.lineTo(w,h/2); sctx.stroke();
+    }
+  }
+
+  // ---------- Main loop ----------
+  let lastTs = performance.now();
+  function loop(ts){
+    const dt = Math.min((ts-lastTs)/1000, 0.1); lastTs = ts;
+
+    // GAS-Taste: beschleunigen solange gedrückt (oben raus schwächer), losgelassen ausrollen
+    if(gasHeld){
+      demoSpeed = Math.min(MAX_KMH, demoSpeed + dt * 30 * (1 - demoSpeed/(MAX_KMH*1.15)));
+    } else if(coasting){
+      demoSpeed = Math.max(0, demoSpeed - dt * 7);
+      if(demoSpeed === 0) coasting = false;
+    }
+    if(gasHeld || coasting){
+      testSlider.value = Math.round(demoSpeed);
+      testSpeedLabel.textContent = Math.round(demoSpeed) + ' KM/H';
+    }
+
+    if(sweeping){
+      demoSpeed += sweepDir * dt * 45; // km/h per second sweep rate
+      if(demoSpeed >= MAX_KMH){ demoSpeed = MAX_KMH; sweepDir = -1; }
+      if(demoSpeed <= 0){ demoSpeed = 0; sweepDir = 1; }
+      testSlider.value = Math.round(demoSpeed);
+      testSpeedLabel.textContent = Math.round(demoSpeed) + ' KM/H';
+    }
+
+    const effTarget = demoMode ? demoSpeed : targetSpeed;
+    currentSpeed += (effTarget-currentSpeed)*0.14;
+    if(Math.abs(currentSpeed-effTarget)<0.05) currentSpeed = effTarget;
+
+    // acceleration -> boost envelope (fast attack, slow release)
+    const accel = (currentSpeed - prevSpeedForBoost) / Math.max(dt, 0.016); // km/h per second
+    prevSpeedForBoost = currentSpeed;
+    const rawBoost = Math.max(0, Math.min(1, accel/28));
+    boost += (rawBoost - boost) * (rawBoost > boost ? 0.35 : 0.06);
+    boost = Math.max(0, Math.min(1, boost));
+
+    speedVal.textContent = Math.round(currentSpeed);
+    drawGauge(currentSpeed);
+    drawBoost();
+    drawScope();
+    updateAudioFromSpeed(currentSpeed, boost);
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  drawGauge(0); drawBoost();
+
+  // ---------- GPS ----------
+  let lastPos = null, lastTime = null;
+  function haversine(lat1,lon1,lat2,lon2){
+    const R=6371000, toRad=d=>d*Math.PI/180;
+    const dLat=toRad(lat2-lat1), dLon=toRad(lon2-lon1);
+    const a=Math.sin(dLat/2)**2+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+    return R*2*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+  function handlePosition(pos){
+    gpsDot.classList.add('live'); gpsDot.classList.remove('warn');
+    gpsStatusText.textContent = 'GPS LINKED';
+    let kmh = null;
+    if(pos.coords.speed!==null && pos.coords.speed!==undefined && !isNaN(pos.coords.speed)){
+      kmh = pos.coords.speed*3.6;
+    } else if(lastPos && lastTime){
+      const dt=(pos.timestamp-lastTime)/1000;
+      if(dt>0.2){
+        const dist=haversine(lastPos.coords.latitude,lastPos.coords.longitude,pos.coords.latitude,pos.coords.longitude);
+        kmh=(dist/dt)*3.6;
+      }
+    }
+    if(kmh!==null && !isNaN(kmh) && kmh>=0) targetSpeed = Math.max(0, Math.min(kmh, MAX_KMH));
+    lastPos = pos; lastTime = pos.timestamp;
+  }
+  function handleGpsError(){
+    gpsDot.classList.remove('live'); gpsDot.classList.add('warn');
+    gpsStatusText.textContent = 'GPS DENIED';
+  }
+  gpsBtn.addEventListener('click', ()=>{
+    if(!navigator.geolocation){ gpsStatusText.textContent='GPS N/A'; return; }
+    if(watchId!==null){
+      navigator.geolocation.clearWatch(watchId); watchId=null;
+      gpsDot.classList.remove('live','warn');
+      gpsStatusText.textContent='GPS OFFLINE';
+      gpsBtn.classList.remove('on');
+      targetSpeed = 0;
+      return;
+    }
+    watchId = navigator.geolocation.watchPosition(handlePosition, handleGpsError, {enableHighAccuracy:true, maximumAge:500, timeout:8000});
+    gpsBtn.classList.add('on');
+  });
+
+  // ---------- Start/stop ----------
+  startBtn.addEventListener('click', async ()=>{
+    if(!audioReady) buildAudioGraph();
+    if(ctx.state==='suspended') await ctx.resume();
+    running = !running;
+    if(running){
+      startBtn.classList.add('active');
+      startBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg> Deactivate';
+    } else {
+      startBtn.classList.remove('active');
+      startBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M6 4l14 8-14 8V4z" fill="currentColor"/></svg> Activate';
+    }
+  });
+
+  volSlider.addEventListener('input', ()=>{ volVal.textContent = volSlider.value+'%'; });
+
+  // ---------- Test mode ----------
+  const testToggleBtn = document.getElementById('testToggleBtn');
+  const testPanel = document.getElementById('testPanel');
+  const testSlider = document.getElementById('testSlider');
+  const testSpeedLabel = document.getElementById('testSpeedLabel');
+  const kickdownBtn = document.getElementById('kickdownBtn');
+  const sweepBtn = document.getElementById('sweepBtn');
+  const gasBtn = document.getElementById('gasBtn');
+  let gasHeld = false, coasting = false;
+
+  function gasDown(){
+    if(!demoMode){
+      demoMode = true;
+      testToggleBtn.classList.add('on');
+      testPanel.classList.add('show');
+      demoSpeed = currentSpeed;
+    }
+    sweeping = false; sweepBtn.classList.remove('active');
+    gasHeld = true; coasting = false;
+    gasBtn.classList.add('pressed');
+  }
+  function gasUp(){
+    if(!gasHeld) return;
+    gasHeld = false; coasting = true;
+    gasBtn.classList.remove('pressed');
+  }
+  gasBtn.addEventListener('pointerdown', e=>{ e.preventDefault(); gasBtn.setPointerCapture(e.pointerId); gasDown(); });
+  gasBtn.addEventListener('pointerup', gasUp);
+  gasBtn.addEventListener('pointercancel', gasUp);
+  window.addEventListener('keydown', e=>{ if(e.code==='Space'){ e.preventDefault(); if(!e.repeat) gasDown(); } });
+  window.addEventListener('keyup', e=>{ if(e.code==='Space'){ e.preventDefault(); gasUp(); } });
+  window.addEventListener('blur', gasUp);
+
+  testToggleBtn.addEventListener('click', ()=>{
+    demoMode = !demoMode;
+    testToggleBtn.classList.toggle('on', demoMode);
+    testPanel.classList.toggle('show', demoMode);
+    if(!demoMode){
+      sweeping = false; gasHeld = false; coasting = false; gasBtn.classList.remove('pressed');
+      sweepBtn.classList.remove('active');
+      demoSpeed = 0;
+      testSlider.value = 0;
+      testSpeedLabel.textContent = '0 KM/H';
+    }
+  });
+
+  testSlider.addEventListener('input', ()=>{
+    sweeping = false; coasting = false;
+    sweepBtn.classList.remove('active');
+    demoSpeed = Number(testSlider.value);
+    testSpeedLabel.textContent = Math.round(demoSpeed) + ' KM/H';
+  });
+
+  kickdownBtn.addEventListener('click', ()=>{
+    if(!demoMode){
+      demoMode = true;
+      testToggleBtn.classList.add('on');
+      testPanel.classList.add('show');
+      demoSpeed = currentSpeed;
+    }
+    sweeping = false; coasting = false;
+    sweepBtn.classList.remove('active');
+    demoSpeed = Math.min(MAX_KMH, demoSpeed + 110);
+    testSlider.value = Math.round(demoSpeed);
+  });
+
+  sweepBtn.addEventListener('click', ()=>{
+    if(!demoMode){
+      demoMode = true;
+      testToggleBtn.classList.add('on');
+      testPanel.classList.add('show');
+    }
+    sweeping = !sweeping; coasting = false;
+    sweepBtn.classList.toggle('active', sweeping);
+    if(sweeping) sweepDir = 1;
+  });
+
+  window.addEventListener('resize', ()=>{
+    fitCanvas(scopeCanvas, scopeCanvas.parentElement.clientWidth, 60);
+    sctx.scale(DPR, DPR);
+  });
+
+})();
+</script>
+</body>
+</html>
